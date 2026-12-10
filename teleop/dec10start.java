@@ -1,92 +1,73 @@
 package org.firstinspires.ftc.teamcode;
 
-import com.qualcomm.hardware.rev.RevHubOrientationOnRobot;
-import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
-import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
+import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.AxesOrder;
+import org.firstinspires.ftc.robotcore.external.navigation.AxesReference;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.IMU;
+import com.qualcomm.hardware.rev.RevHubOrientationOnRobot;
+import com.qualcomm.robotcore.hardware.Servo;
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.CRServo;
 import com.qualcomm.robotcore.hardware.DcMotor;
-import com.qualcomm.robotcore.hardware.DcMotorEx;
+import static com.qualcomm.robotcore.hardware.DcMotor.ZeroPowerBehavior.BRAKE;
+import static com.qualcomm.robotcore.hardware.DcMotor.ZeroPowerBehavior.FLOAT;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
-import com.qualcomm.robotcore.hardware.IMU;
 import com.qualcomm.robotcore.hardware.PIDFCoefficients;
-import com.qualcomm.robotcore.util.ElapsedTime;
+import com.qualcomm.hardware.rev.RevHubOrientationOnRobot;
+import com.qualcomm.robotcore.hardware.HardwareDevice;
+import java.io.Serializable;
+import java.lang.Comparable;
+//imports for huskylens
+import com.qualcomm.hardware.dfrobot.HuskyLens;
+import org.firstinspires.ftc.robotcore.internal.system.Deadline;
+import java.util.concurrent.TimeUnit;
+import android.os.SystemClock;
 
-import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
-import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 
-@Autonomous
-public class auton extends OpMode {
+@TeleOp(name = "StuyPoofsFullSRC", group = "Bot")
+//@Disabled
+public class StuyPoofsSRCv1 extends OpMode {
 
-    public final int LAUNCHER_TARGET_VELOCITY = 2000;
-    public final int LAUNCHER_MIN_VELOCITY = 1750;
-    public final int INDEXER_FEED_VELOCITY = 2000;
-    
-    final double DRIVE_SPEED = 1;
-    final double WHEEL_DIAMETER_MM = 96;
-    final double ENCODER_TICKS_PER_REV = 537.7;
-    final double TICKS_PER_MM = (ENCODER_TICKS_PER_REV / (WHEEL_DIAMETER_MM * Math.PI));
-    
-    private ElapsedTime stepTimer = new ElapsedTime();
-    private ElapsedTime autoTimer = new ElapsedTime();
-    
-    // Drivetrain & Mechanism Hardware (Matched with TeleOp)
+    // Declare OpMode members.
     private DcMotor leftFrontDrive = null;
     private DcMotor leftBackDrive = null;
     private DcMotor rightFrontDrive = null;
     private DcMotor rightBackDrive = null;
-    
+
     private DcMotorEx leftShooter = null;
     private DcMotorEx rightShooter = null;
-    
+
     private DcMotorEx leftIntake = null;
     private DcMotorEx rightIntake = null;
-    
+
     private Servo leftPlowerServo = null;
     private Servo rightPlowerServo = null;
     private Servo indexerServo = null;
     
+    private CRServo blockerServo = null;
+    
     private IMU imu = null;
+
+    // need to update
+    public final int LAUNCHER_TARGET_VELOCITY = 2000; 
+    public final int LAUNCHER_MIN_VELOCITY = 1700;
+    public final int LAUNCHER_COAST_VELOCITY = 1100;
+    public final int INDEXER_FEED_VELOCITY = 2000;
     
-    private enum AutonomousState {
-        ALIGN_IMU,
-        LAUNCH_1,
-        DRIVE_FORWARD_1,/*
-        LOWER_PLOWER_1,
-        RUN_INTAKE_1,
-        STRAFE_RIGHT_1,
-        WAIT_1,
-        STRAFE_LEFT_2,
-        STOP_INTAKE_1,
-        RAISE_PLOWER_1,
-        DRIVE_BACK_1,
-        ROTATE_180,
-        STRAFE_LEFT_3,
-        LAUNCH_2,
-        STRAFE_RIGHT_2,
-        DRIVE_BACK_2,
-        LOWER_PLOWER_2,
-        RUN_INTAKE_2,
-        STRAFE_LEFT_4,
-        WAIT_2,
-        STRAFE_RIGHT_3,
-        STOP_INTAKE_2,
-        RAISE_PLOWER_2,
-        DRIVE_FORWARD_2,
-        STRAFE_LEFT_5,
-        LAUNCH_3,
-        STRAFE_RIGHT_4,
-        DRIVE_BACK_3,*/
-        COMPLETE
-    }
+    double plowerPosition;
+    double leftFrontPower;
+    double rightFrontPower;
+    double leftBackPower;
+    double rightBackPower;
+    double intakePower;
+    boolean blockerStatus = false;
     
-    private AutonomousState autonomousState;
-    
+
+    //ran at INIT, this is just setup
     @Override
     public void init() {
-        autonomousState = AutonomousState.ALIGN_IMU;
-
-        // Corrected port mappings matching TeleOp configuration
         leftFrontDrive = hardwareMap.get(DcMotor.class, "eh1");
         rightFrontDrive = hardwareMap.get(DcMotor.class, "ch1");
         leftBackDrive = hardwareMap.get(DcMotor.class, "eh0");
@@ -99,17 +80,19 @@ public class auton extends OpMode {
         rightIntake = hardwareMap.get(DcMotorEx.class, "ch3");
         
         leftPlowerServo = hardwareMap.get(Servo.class, "ehs0");
-        rightPlowerServo = hardwareMap.get(Servo.class, "chs0");
+        rightPlowerServo = hardwareMap.get(Servo.class, "chs5");
         indexerServo = hardwareMap.get(Servo.class, "eh5");
+        blockerServo = hardwareMap.get(CRServo.class, "chs0");
 
         imu = hardwareMap.get(IMU.class, "imu");
-        IMU.Parameters parameters = new IMU.Parameters(new RevHubOrientationOnRobot(
-                RevHubOrientationOnRobot.LogoFacingDirection.RIGHT,
-                RevHubOrientationOnRobot.UsbFacingDirection.FORWARD
-        ));
+        IMU.Parameters parameters = new IMU.Parameters(
+            new RevHubOrientationOnRobot(//UPDATE
+            RevHubOrientationOnRobot.LogoFacingDirection.RIGHT,
+            RevHubOrientationOnRobot.UsbFacingDirection.FORWARD
+            )
+        );
         imu.initialize(parameters);
 
-        // Corrected motor directions matching TeleOp configuration
         leftFrontDrive.setDirection(DcMotor.Direction.REVERSE);
         rightFrontDrive.setDirection(DcMotor.Direction.FORWARD);
         leftBackDrive.setDirection(DcMotor.Direction.FORWARD);
@@ -120,360 +103,169 @@ public class auton extends OpMode {
 
         leftIntake.setDirection(DcMotor.Direction.REVERSE);
         rightIntake.setDirection(DcMotor.Direction.REVERSE);
-
-        setEncoderMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
-
-        leftFrontDrive.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
-        leftBackDrive.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
-        rightFrontDrive.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
-        rightBackDrive.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         
-        leftIntake.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
-        rightIntake.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        blockerServo.setDirection(CRServo.Direction.FORWARD);
 
+        //behaviors 
+        leftFrontDrive.setZeroPowerBehavior(BRAKE);
+        rightFrontDrive.setZeroPowerBehavior(BRAKE);
+        leftBackDrive.setZeroPowerBehavior(BRAKE);
+        rightBackDrive.setZeroPowerBehavior(BRAKE);
+        
+        leftIntake.setZeroPowerBehavior(BRAKE);
+        rightIntake.setZeroPowerBehavior(BRAKE);
+
+        //PID config, don't know if necessary 
         leftShooter.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        // leftShooter.setPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER, new PIDFCoefficients(40, 0, 0, 12.5));
         rightShooter.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-
+        // rightShooter.setPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER, new PIDFCoefficients(40, 0, 0, 12.5));
+        
         telemetry.addData("Status", "Initialized");
-        telemetry.update();
-    }
-
-    @Override
-    public void init_loop() {}
-
-    @Override
-    public void start() {
-        autoTimer.reset();
-        stepTimer.reset();
         imu.resetYaw();
     }
 
+    //Code to run REPEATEDLY after the driver hits INIT, but before they hit START
+    @Override
+    public void init_loop() {
+    }
+
+    //Code to run ONCE when the driver hits START
+    @Override
+    public void start() {
+        imu.resetYaw();
+    }
+
+    /*
+     * Code to run REPEATEDLY after the driver hits START but before they hit STOP
+     */
     @Override
     public void loop() {
-        switch (autonomousState) {
-            case ALIGN_IMU:
-                imu.resetYaw();
-                stepTimer.reset();
-                autonomousState = AutonomousState.LAUNCH_1;
-                break;
+        //intake is the butt 
+        double forward = -gamepad1.left_stick_y;
+        double strafe = gamepad1.left_stick_x;
+        double rotate = gamepad1.right_stick_x;
 
-            case LAUNCH_1:
-                launch(true);
-                if (autoTimer.seconds() > 5.0) { 
-                    launch(false);
-                    stepTimer.reset();
-                    autonomousState = AutonomousState.DRIVE_FORWARD_1;
-                }
-                break;
-            
-            case DRIVE_FORWARD_1:
-                leftShooter.setVelocity(0);
-                rightShooter.setVelocity(0);
-                // if (driveMecanum(DRIVE_SPEED, 0, 330, DistanceUnit.MM)) { 
-                //     stepTimer.reset();
-                //     autonomousState = AutonomousState.COMPLETE;
-                // }
-                stepTimer.reset();
-                autonomousState = AutonomousState.COMPLETE;
-                break;/*
-
-    
-          /*  case STRAFE_LEFT_1:
-                driveForward(0.5); 
-                stepTimer.reset();
-                autonomousState = AutonomousState.COMPLETE;
-                break;*/
-/*
-            case LOWER_PLOWER_1:
-                setFlowerPlower(0.48, 0.52);
-                if (stepTimer.seconds() > 0.5) {
-                    stepTimer.reset();
-                    autonomousState = AutonomousState.RUN_INTAKE_1;
-                }
-                break;
-
-            case RUN_INTAKE_1:
-                setIntakePower(INDEXER_FEED_VELOCITY);
-                if (stepTimer.seconds() > 1.0) {
-                    stepTimer.reset();
-                    autonomousState = AutonomousState.STRAFE_RIGHT_1;
-                }
-                break;
-
-            case STRAFE_RIGHT_1:
-                if (driveMecanum(DRIVE_SPEED, 260, 0, DistanceUnit.MM)) { 
-                    stepTimer.reset();
-                    autonomousState = AutonomousState.WAIT_1;
-                }
-                break;
-
-            case WAIT_1:
-                setIntakePower(INDEXER_FEED_VELOCITY); 
-                if (stepTimer.seconds() > 5.0) { 
-                    stepTimer.reset();
-                    autonomousState = AutonomousState.STRAFE_LEFT_2;
-                }
-                break;
-
-            case STRAFE_LEFT_2:
-                if (driveMecanum(DRIVE_SPEED, -260, 0, DistanceUnit.MM)) { 
-                    stepTimer.reset();
-                    autonomousState = AutonomousState.STOP_INTAKE_1;
-                }
-                break;
-
-            case STOP_INTAKE_1:
-                setIntakePower(0);
-                stepTimer.reset();
-                autonomousState = AutonomousState.RAISE_PLOWER_1;
-                break;
-
-            case RAISE_PLOWER_1:
-                setFlowerPlower(0.75, 0.25);
-                if (stepTimer.seconds() > 0.5) {
-                    stepTimer.reset();
-                    autonomousState = AutonomousState.DRIVE_BACK_1;
-                }
-                break;
-
-            case DRIVE_BACK_1:
-                if (driveMecanum(DRIVE_SPEED, 0, -330, DistanceUnit.MM)) { 
-                    stepTimer.reset();
-                    autonomousState = AutonomousState.ROTATE_180;
-                }
-                break;
-
-            case ROTATE_180:
-                if (rotateToDegrees(0.4, 180, 0.5)) {
-                    stepTimer.reset();
-                    autonomousState = AutonomousState.STRAFE_LEFT_3;
-                }
-                break;
-
-            case STRAFE_LEFT_3:
-                if (driveMecanum(DRIVE_SPEED, -1200, 0, DistanceUnit.MM)) { 
-                    stepTimer.reset();
-                    autonomousState = AutonomousState.LAUNCH_2;
-                }
-                break;
-
-            case LAUNCH_2:
-                launch(true);
-                if (stepTimer.seconds() > 3.0) {
-                    launch(false);
-                    stepTimer.reset();
-                    autonomousState = AutonomousState.STRAFE_RIGHT_2;
-                }
-                break;
-
-            case STRAFE_RIGHT_2:
-                if (driveMecanum(DRIVE_SPEED, 260, 0, DistanceUnit.MM)) { 
-                    stepTimer.reset();
-                    autonomousState = AutonomousState.DRIVE_BACK_2;
-                }
-                break;
-
-            case DRIVE_BACK_2:
-                if (driveMecanum(DRIVE_SPEED, 0, -180, DistanceUnit.MM)) { 
-                    stepTimer.reset();
-                    autonomousState = AutonomousState.LOWER_PLOWER_2;
-                }
-                break;
-
-            case LOWER_PLOWER_2:
-                setFlowerPlower(0.48, 0.52);
-                if (stepTimer.seconds() > 0.5) {
-                    stepTimer.reset();
-                    autonomousState = AutonomousState.RUN_INTAKE_2;
-                }
-                break;
-
-            case RUN_INTAKE_2:
-                setIntakePower(INDEXER_FEED_VELOCITY);
-                if (stepTimer.seconds() > 1.0) {
-                    stepTimer.reset();
-                    autonomousState = AutonomousState.STRAFE_LEFT_4;
-                }
-                break;
-
-            case STRAFE_LEFT_4:
-                if (driveMecanum(DRIVE_SPEED, -260, 0, DistanceUnit.MM)) { 
-                    stepTimer.reset();
-                    autonomousState = AutonomousState.WAIT_2;
-                }
-                break;
-
-            case WAIT_2:
-                setIntakePower(INDEXER_FEED_VELOCITY);
-                if (stepTimer.seconds() > 5.0) { 
-                    stepTimer.reset();
-                    autonomousState = AutonomousState.STRAFE_RIGHT_3;
-                }
-                break;
-
-            case STRAFE_RIGHT_3:
-                if (driveMecanum(DRIVE_SPEED, 260, 0, DistanceUnit.MM)) { 
-                    stepTimer.reset();
-                    autonomousState = AutonomousState.STOP_INTAKE_2;
-                }
-                break;
-
-            case STOP_INTAKE_2:
-                setIntakePower(0);
-                stepTimer.reset();
-                autonomousState = AutonomousState.RAISE_PLOWER_2;
-                break;
-
-            case RAISE_PLOWER_2:
-                setFlowerPlower(0.75, 0.25);
-                if (stepTimer.seconds() > 0.5) {
-                    stepTimer.reset();
-                    autonomousState = AutonomousState.DRIVE_FORWARD_2;
-                }
-                break;
-
-            case DRIVE_FORWARD_2:
-                if (driveMecanum(DRIVE_SPEED, 0, 180, DistanceUnit.MM)) { 
-                    stepTimer.reset();
-                    autonomousState = AutonomousState.STRAFE_LEFT_5;
-                }
-                break;
-
-            case STRAFE_LEFT_5:
-                if (driveMecanum(DRIVE_SPEED, -260, 0, DistanceUnit.MM)) { 
-                    stepTimer.reset();
-                    autonomousState = AutonomousState.LAUNCH_3;
-                }
-                break;
-
-            case LAUNCH_3:
-                launch(true);
-                if (stepTimer.seconds() > 3.0) {
-                    launch(false);
-                    stepTimer.reset();
-                    autonomousState = AutonomousState.STRAFE_RIGHT_4;
-                }
-                break;
-
-            case STRAFE_RIGHT_4:
-                if (driveMecanum(DRIVE_SPEED, 260, 0, DistanceUnit.MM)) { 
-                    stepTimer.reset();
-                    autonomousState = AutonomousState.DRIVE_BACK_3;
-                }
-                break;
-
-            case DRIVE_BACK_3:
-                if (driveMecanum(DRIVE_SPEED, 0, -500, DistanceUnit.MM)) { 
-                    stepTimer.reset();
-                    autonomousState = AutonomousState.COMPLETE;
-                }
-                break;
-                */
-            case COMPLETE:
-                setDrivePower(0, 0, 0, 0);
-                leftShooter.setVelocity(0);
-                rightShooter.setVelocity(0);
-                telemetry.addLine("Auto Complete!");
-                break;
+        if(gamepad1.cross){
+            imu.resetYaw();
         }
-
-        telemetry.addData("AutoState", autonomousState);
-        telemetry.addData("Heading", imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.DEGREES));
-        telemetry.update();
+        
+        fieldDrive(forward, strafe, rotate);
+        intake();
+        launch();
+        plowerCheck();
+        blockerCheck();
+    
+        telemetry.addData("shooterL", leftShooter.getVelocity());
+        telemetry.addData("shooterR", rightShooter.getVelocity());
+        telemetry.addData("left Intake", leftIntake.getVelocity());
+        telemetry.addData("right Intake", rightIntake.getVelocity());
+        
+        telemetry.addData("right pos", rightPlowerServo.getPosition());
+        telemetry.addData("left pos", leftPlowerServo.getPosition());
+        
+        // telemetry.addData("imu orient", imu.getRobotOrientation(AxesReference INTRINSIC, AxesOrder XYZ, AngleUnit DEGREES));
+        telemetry.addData("imu orient", imu.getRobotYawPitchRollAngles());
+        telemetry.addData("blocker dir", blockerServo.getDirection());
+        telemetry.addData("blocker power", blockerServo.getPower());
     }
 
+    /*
+     * Code to run ONCE after the driver hits STOP
+     */
     @Override
-    public void stop() {}
+    public void stop() {
+    }
 
-    void launch(boolean input) {
-        if (input) {
+    void mecanumDrive(double forward, double strafe, double rotate) {
+        leftFrontPower = forward + strafe + rotate;
+        rightFrontPower = forward - strafe - rotate;
+        leftBackPower = forward - strafe + rotate;
+        rightBackPower = forward + strafe - rotate;
+
+        double max = Math.max(Math.abs(leftFrontPower), Math.abs(rightFrontPower));
+        max = Math.max(max, Math.abs(leftBackPower));
+        max = Math.max(max, Math.abs(rightBackPower));
+
+        if (max > 1.0) {
+            leftFrontPower /= max;
+            rightFrontPower /= max;
+            leftBackPower /= max;
+            rightBackPower /= max;
+        }
+
+        /*
+         * Send calculated power to wheels
+         */
+        leftFrontDrive.setPower(leftFrontPower);
+        rightFrontDrive.setPower(rightFrontPower);
+        leftBackDrive.setPower(leftBackPower);
+        rightBackDrive.setPower(rightBackPower);
+    }
+
+    // keep mecanumDrive as this will call it after converting numbers
+    // call this as main driving function
+    void fieldDrive(double forward, double right, double rotate) {
+        // convert direction being asked to drive to polar coordinates
+        double theta = Math.atan2(forward, right);
+        double r = Math.hypot(right, forward);
+
+        // rotate angle by the angle the robot is pointing
+        theta = AngleUnit.normalizeRadians(theta - imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.RADIANS));
+
+        // polar back to rectangular
+        double newForward = r * Math.sin(theta);
+        double newRight = r * Math.cos(theta);
+
+        mecanumDrive(newForward, newRight, rotate);
+    }
+    
+    void intake(){
+        if(gamepad1.left_trigger > 0.1){
+            rightIntake.setVelocity(INDEXER_FEED_VELOCITY);
+            leftIntake.setVelocity(INDEXER_FEED_VELOCITY);
+        }else{
+            rightIntake.setVelocity(0);
+            leftIntake.setVelocity(0);
+        }
+    }
+    
+    void launch() {
+        //spin to target if held and indexer on, coast if not and indexer off
+        if (gamepad1.right_trigger > 0.1) {
+            leftIntake.setVelocity(INDEXER_FEED_VELOCITY);
+            rightIntake.setVelocity(INDEXER_FEED_VELOCITY);
+            
             leftShooter.setVelocity(LAUNCHER_TARGET_VELOCITY);
             rightShooter.setVelocity(LAUNCHER_TARGET_VELOCITY);
+            
             if (leftShooter.getVelocity() > LAUNCHER_MIN_VELOCITY && rightShooter.getVelocity() > LAUNCHER_MIN_VELOCITY){
                 indexerServo.setPosition(0.5);
-                setIntakePower(INDEXER_FEED_VELOCITY);
             }
         } else {
-            leftShooter.setVelocity(0); // Coast velocity
-            rightShooter.setVelocity(0);
+            leftShooter.setVelocity(LAUNCHER_COAST_VELOCITY);
+            rightShooter.setVelocity(LAUNCHER_COAST_VELOCITY);
             indexerServo.setPosition(0);
-            setIntakePower(0);
         }
     }
-
-    void setIntakePower(double velocity) {
-        leftIntake.setVelocity(velocity);
-        rightIntake.setVelocity(velocity);
-    }
-
-    void setFlowerPlower(double leftPos, double rightPos) {
-        if (leftPlowerServo != null) leftPlowerServo.setPosition(leftPos);
-        if (rightPlowerServo != null) rightPlowerServo.setPosition(rightPos);
-    }
-
-    void setDrivePower(double lf, double lb, double rf, double rb) {
-        leftFrontDrive.setPower(lf);
-        leftBackDrive.setPower(lb);
-        rightFrontDrive.setPower(rf);
-        rightBackDrive.setPower(rb);
-    }
-
-    void setEncoderMode(DcMotor.RunMode mode) {
-        leftFrontDrive.setMode(mode);
-        leftBackDrive.setMode(mode);
-        rightFrontDrive.setMode(mode);
-        rightBackDrive.setMode(mode);
-    }
-    
-    boolean driveMecanum(double speed, double strafeMm, double forwardMm, DistanceUnit distanceUnit) {
-        // Initialize target positions on the first loop execution of this state
-        if (leftFrontDrive.getMode() != DcMotor.RunMode.RUN_TO_POSITION) {
-            setEncoderMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
-            
-            double strafeTicks = distanceUnit.toMm(strafeMm) * TICKS_PER_MM;
-            double forwardTicks = distanceUnit.toMm(forwardMm) * TICKS_PER_MM;
-
-            int lfTarget = (int)(forwardTicks + strafeTicks);
-            int lbTarget = (int)(forwardTicks - strafeTicks);
-            int rfTarget = (int)(forwardTicks - strafeTicks);
-            int rbTarget = (int)(forwardTicks + strafeTicks);
-
-            leftFrontDrive.setTargetPosition(lfTarget);
-            leftBackDrive.setTargetPosition(lbTarget);
-            rightFrontDrive.setTargetPosition(rfTarget);
-            rightBackDrive.setTargetPosition(rbTarget);
-
-            setEncoderMode(DcMotor.RunMode.RUN_TO_POSITION);
-            
-            // Set speed to start movement toward targets
-            setDrivePower(speed, speed, speed, speed);
+        
+        void plowerCheck(){
+            if(gamepad1.left_bumper){
+                leftPlowerServo.setPosition(0.40);
+                rightPlowerServo.setPosition(0.60);
+            }else{
+                leftPlowerServo.setPosition(0.75);
+                rightPlowerServo.setPosition(0.25);
+            }
         }
-
-        boolean reached = !leftFrontDrive.isBusy() && !leftBackDrive.isBusy() && 
-                          !rightFrontDrive.isBusy() && !rightBackDrive.isBusy();
-
-        if (reached) {
-            setDrivePower(0, 0, 0, 0);
-            setEncoderMode(DcMotor.RunMode.RUN_USING_ENCODER); // Reset mode for the next state
-            return true;
-        }
-        return false;
-    }
-
-    boolean rotateToDegrees(double speed, double degrees, double holdSeconds) {
-        double currentHeading = imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.DEGREES);
-        double error = degrees - currentHeading;
-
-        if (Math.abs(error) > 2) {
-            stepTimer.reset();
-            double turnPower = Math.copySign(Math.max(Math.abs(error) * 0.02, 0.15), error);
-            turnPower = Math.min(Math.max(turnPower, -speed), speed);
-            setDrivePower(-turnPower, -turnPower, turnPower, turnPower);
-            return false;
-        } else {
-            setDrivePower(0, 0, 0, 0);
-            return (stepTimer.seconds() > holdSeconds);
+        
+        void blockerCheck(){
+            if(gamepad1.triangle){blockerStatus = !blockerStatus;}
+            if(blockerStatus){
+                blockerServo.setPower(-1);
+            }
+            else{
+                blockerServo.setPower(0);
+            }
         }
     }
-}
-
