@@ -30,7 +30,7 @@ public class No_Garden_Shoot_Park_Auton extends LinearOpMode {
     private CRServo blockerServo;
 
     // Shooter & indexer settings.
-    public static final double LAUNCHER_TARGET_VELOCITY = 2000.0;
+    public static final double LAUNCHER_TARGET_VELOCITY = 1500.0;
     public static final double INDEXER_FEED_VELOCITY = 1000.0;
 
     // Drivetrain calibration. Measure on your robot before match play.
@@ -73,7 +73,7 @@ public class No_Garden_Shoot_Park_Auton extends LinearOpMode {
                 setShooterVelocity(0);
             }else if(elapsedSeconds < 10+7-2){//move forward >> made it shorter, doesn't have to travel as far
                 mecanumDrive(1, 0, 0, 0.5);
-            }else if(elapsedSeconds < 12+7){//strafe left; end in park zone  >> had been left, reverse direction ; might need to shorten the time
+            }else if(elapsedSeconds < 12+5){//strafe left; end in park zone  >> had been left, reverse direction ; might need to shorten the time
                 mecanumDrive(0, 1, 0, 0.5);
             }else{
                 stopDriveMotors();
