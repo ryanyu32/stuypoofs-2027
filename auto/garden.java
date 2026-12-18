@@ -71,10 +71,10 @@ public class Garden_Shoot_Park_Auton extends LinearOpMode {
                 stopIntake();
                 closeIndexer();
                 setShooterVelocity(0);
-            }else if(elapsedSeconds < 10){//move forward
-                mecanumDrive(1, 0, 0, 0.5);
-            }else if(elapsedSeconds < 12){//strafe left; end in park zone 
+            }else if(elapsedSeconds < 9){//strafe left; end in park zone 
                 mecanumDrive(0, -1, 0, 0.5);
+            }else if(elapsedSeconds < 12){
+                mecanumDrive(1, 0, 0, 0.5); // move forward
             }else{
                 stopDriveMotors();
             }
